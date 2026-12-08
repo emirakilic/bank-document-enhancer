@@ -3,8 +3,16 @@ import cv2
 import numpy as np
 import matplotlib.pyplot as plt
 
-from src.analysis import normalized_histogram
-from src.enhancement import negative, gamma_correction, contrast_stretch
+from src.analysis import normalized_histogram, image_statistics, diagnose_brightness_contrast
+from src.enhancement import negative, gamma_correction, contrast_stretch, auto_enhance
+
+
+# Explanations shown to the user for each problem code
+PROBLEM_MESSAGES = {
+    "too_dark": "The image is too dark (mean intensity is low).",
+    "too_bright": "The image is too bright / washed out (mean intensity is high).",
+    "low_contrast": "The image has low contrast (intensities are squeezed into a narrow range).",
+}
 
 
 # Draws the normalized histogram of an image and shows it on the page
@@ -27,7 +35,7 @@ st.write("Quality check and enhancement for mobile banking document photos")
 # Sidebar: the user chooses which enhancement to apply
 st.sidebar.header("Enhancement")
 method = st.sidebar.selectbox(
-    "Method", ["None", "Gamma correction", "Contrast stretching", "Negative"]
+    "Method", ["Automatic", "None", "Gamma correction", "Contrast stretching", "Negative"]
 )
 gamma = 1.0
 if method == "Gamma correction":
@@ -42,15 +50,39 @@ if uploaded is not None:
     # Decode the bytes into a grayscale image: a 2D matrix f(x, y) with values 0-255
     img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
 
+    # Measure the image and find its problems
+    stats = image_statistics(img)
+    problems = diagnose_brightness_contrast(stats)
+
+    # Diagnosis section
+    st.subheader("Diagnosis")
+    st.write(
+        f"Mean: {stats['mean']:.1f}  |  Std: {stats['std']:.1f}  |  "
+        f"Intensity range (1st-99th percentile): {stats['p1']:.0f} - {stats['p99']:.0f} "
+        f"(width {stats['range']:.0f})"
+    )
+    if problems:
+        for code in problems:
+            st.warning(PROBLEM_MESSAGES[code])
+    else:
+        st.success("No brightness or contrast problem detected.")
+
     # Apply the selected enhancement
-    if method == "Gamma correction":
+    if method == "Automatic":
+        result, steps = auto_enhance(img, problems)
+        label = " + ".join(steps) if steps else "No change needed"
+    elif method == "Gamma correction":
         result = gamma_correction(img, gamma)
+        label = f"Gamma correction (γ = {gamma})"
     elif method == "Contrast stretching":
         result = contrast_stretch(img)
+        label = "Contrast stretching"
     elif method == "Negative":
         result = negative(img)
+        label = "Negative"
     else:
         result = img
+        label = "None"
 
     # Original on the left, result on the right
     col1, col2 = st.columns(2)
@@ -62,7 +94,8 @@ if uploaded is not None:
         st.write(f"Mean: {img.mean():.1f}  |  Std: {img.std():.1f}")
 
     with col2:
-        st.subheader(f"Result: {method}")
+        st.subheader("Result")
+        st.caption(label)
         st.image(result)
         show_histogram(result, "Result histogram")
         st.write(f"Mean: {result.mean():.1f}  |  Std: {result.std():.1f}")

@@ -31,3 +31,25 @@ def contrast_stretch(img, low_percent=1, high_percent=99):
         return img.copy()
     stretched = (img.astype(np.float32) - low) * 255.0 / (high - low)
     return np.uint8(np.clip(stretched, 0, 255))
+
+# Applies the enhancement that fits the diagnosed problems.
+# Returns the enhanced image and a list describing the steps that were applied.
+def auto_enhance(img, problems):
+    result = img
+    steps = []
+
+    if "low_contrast" in problems:
+        # Stretching spreads the narrow intensity range over 0-255 (works better than gamma here)
+        result = contrast_stretch(result)
+        steps.append("Contrast stretching")
+    elif "too_dark" in problems:
+        # gamma < 1 brightens the dark areas
+        result = gamma_correction(result, 0.5)
+        steps.append("Gamma correction (γ = 0.5)")
+
+    if "too_bright" in problems:
+        # gamma > 1 darkens the washed-out areas, so the text becomes more visible
+        result = gamma_correction(result, 2.5)
+        steps.append("Gamma correction (γ = 2.5)")
+
+    return result, steps
