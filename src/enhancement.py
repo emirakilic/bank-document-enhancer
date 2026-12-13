@@ -1,6 +1,6 @@
 import numpy as np
 import cv2
-from src.analysis import normalized_histogram
+from src.analysis import normalized_histogram, estimate_illumination
 
 
 # Negative transformation: s = (L - 1) - r  (Lecture 2, slide 35)
@@ -35,9 +35,17 @@ def contrast_stretch(img, low_percent=1, high_percent=99):
 
 # Applies the enhancement that fits the diagnosed problems.
 # Returns the enhanced image and a list describing the steps that were applied.
+# Applies the enhancements that fit the diagnosed problems, in a fixed order:
+# 1) shadow, 2) contrast / brightness.
+# Returns the enhanced image and a list describing the steps that were applied.
 def auto_enhance(img, problems):
     result = img
     steps = []
+
+    if "uneven_lighting" in problems:
+        # Remove the shadow first, so the next steps work on evenly lit paper
+        result = shading_correction(result)
+        steps.append("Shading correction")
 
     if "low_contrast" in problems:
         # Stretching spreads the narrow intensity range over 0-255 (works better than gamma here)
@@ -88,3 +96,11 @@ def gaussian_filter(img, k=5):
 # Very good for salt-and-pepper noise, because the extreme values (0 or 255) are not picked as the median.
 def median_filter(img, k=5):
     return cv2.medianBlur(img, k)
+
+# Shading correction (Lecture 2, slide 14 and Lecture 4, slide 18): r = f / i
+# Dividing the image by its estimated illumination removes the shadow.
+# scale=255 maps the paper (where f is about the same as i) back to white.
+def shading_correction(img):
+    illumination = estimate_illumination(img)
+    illumination = np.maximum(illumination, 1)  # avoid division by zero
+    return cv2.divide(img, illumination, scale=255)

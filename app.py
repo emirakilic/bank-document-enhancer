@@ -3,11 +3,15 @@ import cv2
 import numpy as np
 import matplotlib.pyplot as plt
 
-from src.analysis import normalized_histogram, image_statistics, diagnose_brightness_contrast
+from src.analysis import (
+    normalized_histogram, image_statistics, estimate_illumination,
+    diagnose_brightness_contrast, diagnose_lighting,
+)
 from src.enhancement import (
     negative, gamma_correction, contrast_stretch, auto_enhance,
     histogram_equalization, local_equalization,
     mean_filter, gaussian_filter, median_filter,
+    shading_correction,
 )
 from src.noise import add_salt_pepper, add_gaussian_noise
 
@@ -17,6 +21,7 @@ PROBLEM_MESSAGES = {
     "too_dark": "The image is too dark (mean intensity is low).",
     "too_bright": "The image is too bright / washed out (mean intensity is high).",
     "low_contrast": "The image has low contrast (intensities are squeezed into a narrow range).",
+    "uneven_lighting": "Uneven lighting / shadow detected (the paper brightness changes across the page).",
 }
 
 
@@ -40,8 +45,9 @@ st.write("Quality check and enhancement for mobile banking document photos")
 # Sidebar: the user chooses which enhancement to apply
 st.sidebar.header("Enhancement")
 method = st.sidebar.selectbox(
-            "Method", ["Automatic", "None", "Gamma correction", "Contrast stretching",
+    "Method", ["Automatic", "None", "Gamma correction", "Contrast stretching",
                "Histogram equalization", "Local equalization (CLAHE)",
+               "Shading correction",
                "Mean filter (box)", "Gaussian filter", "Median filter", "Negative"]
 )
 gamma = 1.0
@@ -65,7 +71,8 @@ if uploaded is not None:
     data = np.frombuffer(uploaded.read(), np.uint8)
     # Decode the bytes into a grayscale image: a 2D matrix f(x, y) with values 0-255
     img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
-        # Add test noise if selected
+
+    # Add test noise if selected
     if noise_type == "Salt & pepper":
         img = add_salt_pepper(img, amount=0.05)
     elif noise_type == "Gaussian":
@@ -73,20 +80,20 @@ if uploaded is not None:
 
     # Measure the image and find its problems
     stats = image_statistics(img)
-    problems = diagnose_brightness_contrast(stats)
+    problems = diagnose_lighting(stats) + diagnose_brightness_contrast(stats)
 
     # Diagnosis section
     st.subheader("Diagnosis")
     st.write(
         f"Mean: {stats['mean']:.1f}  |  Std: {stats['std']:.1f}  |  "
         f"Intensity range (1st-99th percentile): {stats['p1']:.0f} - {stats['p99']:.0f} "
-        f"(width {stats['range']:.0f})"
+        f"(width {stats['range']:.0f})  |  Lighting unevenness: {stats['unevenness']:.0f}"
     )
     if problems:
         for code in problems:
             st.warning(PROBLEM_MESSAGES[code])
     else:
-        st.success("No brightness or contrast problem detected.")
+        st.success("No problem detected.")
 
     # Apply the selected enhancement
     if method == "Automatic":
@@ -104,6 +111,9 @@ if uploaded is not None:
     elif method == "Local equalization (CLAHE)":
         result = local_equalization(img)
         label = "Local equalization (CLAHE)"
+    elif method == "Shading correction":
+        result = shading_correction(img)
+        label = "Shading correction (f / i)"
     elif method == "Mean filter (box)":
         result = mean_filter(img, ksize)
         label = f"Mean filter ({ksize}x{ksize})"
@@ -112,7 +122,7 @@ if uploaded is not None:
         label = f"Gaussian filter ({ksize}x{ksize})"
     elif method == "Median filter":
         result = median_filter(img, ksize)
-        label = f"Median filter ({ksize}x{ksize})"       
+        label = f"Median filter ({ksize}x{ksize})"
     elif method == "Negative":
         result = negative(img)
         label = "Negative"
@@ -135,3 +145,8 @@ if uploaded is not None:
         st.image(result)
         show_histogram(result, "Result histogram")
         st.write(f"Mean: {result.mean():.1f}  |  Std: {result.std():.1f}")
+
+    # For shading correction, also show the estimated illumination i(x, y)
+    if method == "Shading correction" or (method == "Automatic" and "uneven_lighting" in problems):
+        st.subheader("Estimated illumination i(x, y)")
+        st.image(estimate_illumination(img), width=400)
