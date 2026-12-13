@@ -71,3 +71,20 @@ def histogram_equalization(img):
 def local_equalization(img, clip_limit=2.0, tile_size=8):
     clahe = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=(tile_size, tile_size))
     return clahe.apply(img)
+
+# Mean (box) filter (Lecture 4): each pixel becomes the plain average of its k x k neighborhood.
+def mean_filter(img, k=5):
+    return cv2.blur(img, (k, k))
+
+
+# Gaussian lowpass filter (Lecture 4): weighted average, closer neighbors get larger weights.
+# sigma = 0 lets OpenCV choose sigma from the kernel size.
+def gaussian_filter(img, k=5):
+    return cv2.GaussianBlur(img, (k, k), 0)
+
+
+# Median filter (Lecture 4, order-statistic / nonlinear filter):
+# each pixel becomes the median of its k x k neighborhood.
+# Very good for salt-and-pepper noise, because the extreme values (0 or 255) are not picked as the median.
+def median_filter(img, k=5):
+    return cv2.medianBlur(img, k)

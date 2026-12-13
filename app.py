@@ -7,7 +7,9 @@ from src.analysis import normalized_histogram, image_statistics, diagnose_bright
 from src.enhancement import (
     negative, gamma_correction, contrast_stretch, auto_enhance,
     histogram_equalization, local_equalization,
+    mean_filter, gaussian_filter, median_filter,
 )
+from src.noise import add_salt_pepper, add_gaussian_noise
 
 
 # Explanations shown to the user for each problem code
@@ -38,12 +40,22 @@ st.write("Quality check and enhancement for mobile banking document photos")
 # Sidebar: the user chooses which enhancement to apply
 st.sidebar.header("Enhancement")
 method = st.sidebar.selectbox(
-        "Method", ["Automatic", "None", "Gamma correction", "Contrast stretching",
-               "Histogram equalization", "Local equalization (CLAHE)", "Negative"]
+            "Method", ["Automatic", "None", "Gamma correction", "Contrast stretching",
+               "Histogram equalization", "Local equalization (CLAHE)",
+               "Mean filter (box)", "Gaussian filter", "Median filter", "Negative"]
 )
 gamma = 1.0
 if method == "Gamma correction":
     gamma = st.sidebar.slider("Gamma (γ)", min_value=0.1, max_value=5.0, value=1.0, step=0.1)
+
+# Kernel size for the smoothing filters (must be odd: 3, 5, 7, ...)
+ksize = 5
+if method in ["Mean filter (box)", "Gaussian filter", "Median filter"]:
+    ksize = st.sidebar.slider("Kernel size (k x k)", min_value=3, max_value=15, value=5, step=2)
+
+# Test noise: our sample photos have almost no noise, so we can add some to test the filters
+st.sidebar.header("Test noise")
+noise_type = st.sidebar.selectbox("Add noise", ["None", "Salt & pepper", "Gaussian"])
 
 # File uploader, only image files are accepted
 uploaded = st.file_uploader("Upload a document photo", type=["jpg", "jpeg", "png"])
@@ -53,6 +65,11 @@ if uploaded is not None:
     data = np.frombuffer(uploaded.read(), np.uint8)
     # Decode the bytes into a grayscale image: a 2D matrix f(x, y) with values 0-255
     img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
+        # Add test noise if selected
+    if noise_type == "Salt & pepper":
+        img = add_salt_pepper(img, amount=0.05)
+    elif noise_type == "Gaussian":
+        img = add_gaussian_noise(img, sigma=15)
 
     # Measure the image and find its problems
     stats = image_statistics(img)
@@ -86,7 +103,16 @@ if uploaded is not None:
         label = "Histogram equalization"
     elif method == "Local equalization (CLAHE)":
         result = local_equalization(img)
-        label = "Local equalization (CLAHE)"    
+        label = "Local equalization (CLAHE)"
+    elif method == "Mean filter (box)":
+        result = mean_filter(img, ksize)
+        label = f"Mean filter ({ksize}x{ksize})"
+    elif method == "Gaussian filter":
+        result = gaussian_filter(img, ksize)
+        label = f"Gaussian filter ({ksize}x{ksize})"
+    elif method == "Median filter":
+        result = median_filter(img, ksize)
+        label = f"Median filter ({ksize}x{ksize})"       
     elif method == "Negative":
         result = negative(img)
         label = "Negative"
