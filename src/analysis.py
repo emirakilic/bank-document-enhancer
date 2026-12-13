@@ -57,6 +57,7 @@ def image_statistics(img):
         "p99": float(p99),
         "range": float(p99 - p1),
         "unevenness": float(i95 - i5),
+        "sharpness": sharpness_score(img),
     }
 
 
@@ -77,4 +78,33 @@ def diagnose_brightness_contrast(stats):
 def diagnose_lighting(stats):
     if stats["unevenness"] > UNEVEN_LIGHT_LIMIT:
         return ["uneven_lighting"]
+    return []
+
+BLUR_LIMIT = 150         # sharpness below this -> blurry, sharpening is applied
+UNREADABLE_LIMIT = 50    # sharpness below this -> too blurry to fix, the user must retake the photo
+
+
+# Measures how sharp the image is with the variance of the Laplacian (Lecture 4, second derivative).
+# The Laplacian responds strongly at edges: a sharp photo has many strong edges -> high variance,
+# a blurry photo has soft edges -> low variance.
+# Two preparation steps make the score fair:
+#  - resize to 1000 px width, so photos of different sizes give comparable scores
+#  - stretch the contrast first, otherwise a dark (low contrast) photo would look "blurry"
+def sharpness_score(img):
+    h, w = img.shape
+    small = cv2.resize(img, (1000, int(h * 1000 / w)), interpolation=cv2.INTER_AREA)
+    small = small.astype(np.float32)
+    low, high = np.percentile(small, [1, 99])
+    if high > low:
+        small = np.clip((small - low) * 255.0 / (high - low), 0, 255)
+    laplacian = cv2.Laplacian(small, cv2.CV_64F)
+    return float(laplacian.var())
+
+
+# Decides whether the photo is blurry, and whether it is too blurry to be fixed.
+def diagnose_sharpness(stats):
+    if stats["sharpness"] < UNREADABLE_LIMIT:
+        return ["unreadable_blur"]
+    if stats["sharpness"] < BLUR_LIMIT:
+        return ["blurry"]
     return []

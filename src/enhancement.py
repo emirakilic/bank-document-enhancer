@@ -61,6 +61,11 @@ def auto_enhance(img, problems):
         result = gamma_correction(result, 2.5)
         steps.append("Gamma correction (γ = 2.5)")
 
+    if "blurry" in problems or "unreadable_blur" in problems:
+        # Sharpen last, after the contrast is fixed
+        result = unsharp_masking(result)
+        steps.append("Unsharp masking (k = 1.5)")    
+
     return result, steps
 
 # Histogram equalization (Lecture 3): s_k = (L - 1) * sum of p(r_j) for j = 0..k
@@ -104,3 +109,11 @@ def shading_correction(img):
     illumination = estimate_illumination(img)
     illumination = np.maximum(illumination, 1)  # avoid division by zero
     return cv2.divide(img, illumination, scale=255)
+
+# Unsharp masking / highboost filtering (Lecture 4, slides 28-29)
+# 1) blur the image, 2) mask = original - blurred (only edges and details remain),
+# 3) result = original + k * mask. k = 1 -> unsharp masking, k > 1 -> highboost filtering.
+def unsharp_masking(img, k=1.5, sigma=2):
+    blurred = cv2.GaussianBlur(img, (0, 0), sigma)
+    # original + k * (original - blurred) = (1 + k) * original - k * blurred
+    return cv2.addWeighted(img, 1 + k, blurred, -k, 0)

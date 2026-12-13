@@ -5,13 +5,13 @@ import matplotlib.pyplot as plt
 
 from src.analysis import (
     normalized_histogram, image_statistics, estimate_illumination,
-    diagnose_brightness_contrast, diagnose_lighting,
+    diagnose_brightness_contrast, diagnose_lighting, diagnose_sharpness,
 )
 from src.enhancement import (
     negative, gamma_correction, contrast_stretch, auto_enhance,
     histogram_equalization, local_equalization,
     mean_filter, gaussian_filter, median_filter,
-    shading_correction,
+    shading_correction, unsharp_masking,
 )
 from src.noise import add_salt_pepper, add_gaussian_noise
 
@@ -22,6 +22,8 @@ PROBLEM_MESSAGES = {
     "too_bright": "The image is too bright / washed out (mean intensity is high).",
     "low_contrast": "The image has low contrast (intensities are squeezed into a narrow range).",
     "uneven_lighting": "Uneven lighting / shadow detected (the paper brightness changes across the page).",
+    "blurry": "The image is blurry (weak edges). Sharpening will be applied.",
+    "unreadable_blur": "The image is too blurry to be fixed. Please retake the photo.",
 }
 
 
@@ -47,7 +49,7 @@ st.sidebar.header("Enhancement")
 method = st.sidebar.selectbox(
     "Method", ["Automatic", "None", "Gamma correction", "Contrast stretching",
                "Histogram equalization", "Local equalization (CLAHE)",
-               "Shading correction",
+               "Shading correction", "Unsharp masking",
                "Mean filter (box)", "Gaussian filter", "Median filter", "Negative"]
 )
 gamma = 1.0
@@ -58,6 +60,11 @@ if method == "Gamma correction":
 ksize = 5
 if method in ["Mean filter (box)", "Gaussian filter", "Median filter"]:
     ksize = st.sidebar.slider("Kernel size (k x k)", min_value=3, max_value=15, value=5, step=2)
+
+# Strength of the sharpening: k = 1 is unsharp masking, k > 1 is highboost filtering
+amount = 1.5
+if method == "Unsharp masking":
+    amount = st.sidebar.slider("Amount (k)", min_value=0.5, max_value=5.0, value=1.5, step=0.5)
 
 # Test noise: our sample photos have almost no noise, so we can add some to test the filters
 st.sidebar.header("Test noise")
@@ -80,18 +87,25 @@ if uploaded is not None:
 
     # Measure the image and find its problems
     stats = image_statistics(img)
-    problems = diagnose_lighting(stats) + diagnose_brightness_contrast(stats)
+    problems = (
+        diagnose_lighting(stats)
+        + diagnose_brightness_contrast(stats)
+        + diagnose_sharpness(stats)
+    )
 
     # Diagnosis section
     st.subheader("Diagnosis")
     st.write(
         f"Mean: {stats['mean']:.1f}  |  Std: {stats['std']:.1f}  |  "
-        f"Intensity range (1st-99th percentile): {stats['p1']:.0f} - {stats['p99']:.0f} "
-        f"(width {stats['range']:.0f})  |  Lighting unevenness: {stats['unevenness']:.0f}"
+        f"Intensity range: {stats['p1']:.0f} - {stats['p99']:.0f} (width {stats['range']:.0f})  |  "
+        f"Lighting unevenness: {stats['unevenness']:.0f}  |  Sharpness: {stats['sharpness']:.0f}"
     )
     if problems:
         for code in problems:
-            st.warning(PROBLEM_MESSAGES[code])
+            if code == "unreadable_blur":
+                st.error(PROBLEM_MESSAGES[code])    # red box: the photo should be retaken
+            else:
+                st.warning(PROBLEM_MESSAGES[code])  # yellow box: the problem can be fixed
     else:
         st.success("No problem detected.")
 
@@ -114,6 +128,9 @@ if uploaded is not None:
     elif method == "Shading correction":
         result = shading_correction(img)
         label = "Shading correction (f / i)"
+    elif method == "Unsharp masking":
+        result = unsharp_masking(img, k=amount)
+        label = f"Unsharp masking (k = {amount})"
     elif method == "Mean filter (box)":
         result = mean_filter(img, ksize)
         label = f"Mean filter ({ksize}x{ksize})"
