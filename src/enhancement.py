@@ -1,5 +1,6 @@
 import numpy as np
 import cv2
+from src.analysis import normalized_histogram
 
 
 # Negative transformation: s = (L - 1) - r  (Lecture 2, slide 35)
@@ -53,3 +54,20 @@ def auto_enhance(img, problems):
         steps.append("Gamma correction (γ = 2.5)")
 
     return result, steps
+
+# Histogram equalization (Lecture 3): s_k = (L - 1) * sum of p(r_j) for j = 0..k
+# Each intensity level is mapped by the cumulative distribution,
+# so the output histogram becomes as flat (evenly spread) as possible.
+def histogram_equalization(img):
+    p = normalized_histogram(img)              # p(r_k), 256 probabilities
+    cdf = np.cumsum(p)                         # running total: p(r_0), p(r_0)+p(r_1), ...
+    table = np.uint8(np.round(255 * cdf))      # s_k = 255 * cdf(k)
+    return cv2.LUT(img, table)                 # replace every pixel using the table
+
+
+# Local histogram processing (Lecture 3): CLAHE splits the image into small tiles
+# and equalizes each tile separately, so dark and bright regions are enhanced independently.
+# clip_limit stops the noise in flat areas from being boosted too much.
+def local_equalization(img, clip_limit=2.0, tile_size=8):
+    clahe = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=(tile_size, tile_size))
+    return clahe.apply(img)

@@ -4,7 +4,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from src.analysis import normalized_histogram, image_statistics, diagnose_brightness_contrast
-from src.enhancement import negative, gamma_correction, contrast_stretch, auto_enhance
+from src.enhancement import (
+    negative, gamma_correction, contrast_stretch, auto_enhance,
+    histogram_equalization, local_equalization,
+)
 
 
 # Explanations shown to the user for each problem code
@@ -35,7 +38,8 @@ st.write("Quality check and enhancement for mobile banking document photos")
 # Sidebar: the user chooses which enhancement to apply
 st.sidebar.header("Enhancement")
 method = st.sidebar.selectbox(
-    "Method", ["Automatic", "None", "Gamma correction", "Contrast stretching", "Negative"]
+        "Method", ["Automatic", "None", "Gamma correction", "Contrast stretching",
+               "Histogram equalization", "Local equalization (CLAHE)", "Negative"]
 )
 gamma = 1.0
 if method == "Gamma correction":
@@ -77,6 +81,12 @@ if uploaded is not None:
     elif method == "Contrast stretching":
         result = contrast_stretch(img)
         label = "Contrast stretching"
+    elif method == "Histogram equalization":
+        result = histogram_equalization(img)
+        label = "Histogram equalization"
+    elif method == "Local equalization (CLAHE)":
+        result = local_equalization(img)
+        label = "Local equalization (CLAHE)"    
     elif method == "Negative":
         result = negative(img)
         label = "Negative"
