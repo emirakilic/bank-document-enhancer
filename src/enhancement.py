@@ -1,6 +1,7 @@
 import numpy as np
 import cv2
 from src.analysis import normalized_histogram, estimate_illumination
+from src.frequency import remove_periodic_pattern
 
 
 # Negative transformation: s = (L - 1) - r  (Lecture 2, slide 35)
@@ -41,6 +42,11 @@ def contrast_stretch(img, low_percent=1, high_percent=99):
 def auto_enhance(img, problems):
     result = img
     steps = []
+    
+    if "periodic_pattern" in problems:
+        # Remove the screen pattern first, it comes from the raw photo itself
+        result, _ = remove_periodic_pattern(result)
+        steps.append("Moire removal (notch filter)")
 
     if "uneven_lighting" in problems:
         # Remove the shadow first, so the next steps work on evenly lit paper

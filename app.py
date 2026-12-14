@@ -2,11 +2,10 @@ import streamlit as st
 import cv2
 import numpy as np
 import matplotlib.pyplot as plt
-from src.frequency import fourier_transform, spectrum_image
 
 from src.analysis import (
     normalized_histogram, image_statistics, estimate_illumination,
-    diagnose_brightness_contrast, diagnose_lighting, diagnose_sharpness,
+    diagnose_brightness_contrast, diagnose_lighting, diagnose_sharpness, diagnose_pattern,
 )
 from src.enhancement import (
     negative, gamma_correction, contrast_stretch, auto_enhance,
@@ -14,6 +13,7 @@ from src.enhancement import (
     mean_filter, gaussian_filter, median_filter,
     shading_correction, unsharp_masking,
 )
+from src.frequency import fourier_transform, spectrum_image, remove_periodic_pattern
 from src.noise import add_salt_pepper, add_gaussian_noise
 
 
@@ -25,6 +25,7 @@ PROBLEM_MESSAGES = {
     "uneven_lighting": "Uneven lighting / shadow detected (the paper brightness changes across the page).",
     "blurry": "The image is blurry (weak edges). Sharpening will be applied.",
     "unreadable_blur": "The image is too blurry to be fixed. Please retake the photo.",
+    "periodic_pattern": "A periodic pattern (moire) was found, for example a photo of a screen.",
 }
 
 
@@ -50,7 +51,7 @@ st.sidebar.header("Enhancement")
 method = st.sidebar.selectbox(
     "Method", ["Automatic", "None", "Gamma correction", "Contrast stretching",
                "Histogram equalization", "Local equalization (CLAHE)",
-               "Shading correction", "Unsharp masking",
+               "Shading correction", "Unsharp masking", "Moire removal (notch filter)",
                "Mean filter (box)", "Gaussian filter", "Median filter", "Negative"]
 )
 gamma = 1.0
@@ -70,6 +71,7 @@ if method == "Unsharp masking":
 # Test noise: our sample photos have almost no noise, so we can add some to test the filters
 st.sidebar.header("Test noise")
 noise_type = st.sidebar.selectbox("Add noise", ["None", "Salt & pepper", "Gaussian"])
+
 # Option to show the Fourier spectrum of the original and the result
 st.sidebar.header("Frequency domain")
 show_spectrum = st.sidebar.checkbox("Show Fourier spectrum", value=True)
@@ -92,7 +94,8 @@ if uploaded is not None:
     # Measure the image and find its problems
     stats = image_statistics(img)
     problems = (
-        diagnose_lighting(stats)
+        diagnose_pattern(stats)
+        + diagnose_lighting(stats)
         + diagnose_brightness_contrast(stats)
         + diagnose_sharpness(stats)
     )
@@ -102,7 +105,8 @@ if uploaded is not None:
     st.write(
         f"Mean: {stats['mean']:.1f}  |  Std: {stats['std']:.1f}  |  "
         f"Intensity range: {stats['p1']:.0f} - {stats['p99']:.0f} (width {stats['range']:.0f})  |  "
-        f"Lighting unevenness: {stats['unevenness']:.0f}  |  Sharpness: {stats['sharpness']:.0f}"
+        f"Lighting unevenness: {stats['unevenness']:.0f}  |  Sharpness: {stats['sharpness']:.0f}  |  "
+        f"Spectrum peaks: {stats['periodic_peaks']}"
     )
     if problems:
         for code in problems:
@@ -114,6 +118,7 @@ if uploaded is not None:
         st.success("No problem detected.")
 
     # Apply the selected enhancement
+    notch_mask = None  # the filter H(u, v) of the moire removal, shown in the spectrum section
     if method == "Automatic":
         result, steps = auto_enhance(img, problems)
         label = " + ".join(steps) if steps else "No change needed"
@@ -135,6 +140,9 @@ if uploaded is not None:
     elif method == "Unsharp masking":
         result = unsharp_masking(img, k=amount)
         label = f"Unsharp masking (k = {amount})"
+    elif method == "Moire removal (notch filter)":
+        result, notch_mask = remove_periodic_pattern(img)
+        label = "Moire removal (notch filter in the frequency domain)"
     elif method == "Mean filter (box)":
         result = mean_filter(img, ksize)
         label = f"Mean filter ({ksize}x{ksize})"
@@ -172,7 +180,7 @@ if uploaded is not None:
         st.subheader("Estimated illumination i(x, y)")
         st.image(estimate_illumination(img), width=400)
 
-        # Fourier spectrum of the original and the result (Lecture 5-6)
+    # Fourier spectrum of the original and the result (Lecture 5-6)
     if show_spectrum:
         st.subheader("Fourier spectrum |F(u, v)| (log scale)")
         spec_col1, spec_col2 = st.columns(2)
@@ -180,3 +188,6 @@ if uploaded is not None:
             st.image(spectrum_image(fourier_transform(img)), caption="Original")
         with spec_col2:
             st.image(spectrum_image(fourier_transform(result)), caption="Result")
+        if notch_mask is not None:
+            st.image(np.uint8(notch_mask * 255), width=400,
+                     caption="Notch filter H(u, v): black = removed frequencies")

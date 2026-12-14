@@ -1,5 +1,6 @@
 import numpy as np
 import cv2
+from src.frequency import count_periodic_peaks
 
 
 # Computes the histogram of a grayscale image: h(r_k) = n_k
@@ -58,6 +59,7 @@ def image_statistics(img):
         "range": float(p99 - p1),
         "unevenness": float(i95 - i5),
         "sharpness": sharpness_score(img),
+        "periodic_peaks": count_periodic_peaks(img),
     }
 
 
@@ -107,4 +109,13 @@ def diagnose_sharpness(stats):
         return ["unreadable_blur"]
     if stats["sharpness"] < BLUR_LIMIT:
         return ["blurry"]
+    return []
+
+PERIODIC_PEAK_LIMIT = 100   # more peak pixels than this in the spectrum -> periodic pattern (moire)
+
+
+# Decides whether the photo has a periodic pattern (moire), for example a photo of a screen.
+def diagnose_pattern(stats):
+    if stats["periodic_peaks"] > PERIODIC_PEAK_LIMIT:
+        return ["periodic_pattern"]
     return []
