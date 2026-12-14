@@ -1,3 +1,5 @@
+import os
+
 import streamlit as st
 import cv2
 import numpy as np
@@ -5,7 +7,8 @@ import matplotlib.pyplot as plt
 
 from src.analysis import (
     normalized_histogram, image_statistics, estimate_illumination,
-    diagnose_brightness_contrast, diagnose_lighting, diagnose_sharpness, diagnose_pattern,
+    diagnose_noise, diagnose_pattern, diagnose_lighting,
+    diagnose_brightness_contrast, diagnose_sharpness, final_verdict,
 )
 from src.enhancement import (
     negative, gamma_correction, contrast_stretch, auto_enhance,
@@ -17,15 +20,30 @@ from src.frequency import fourier_transform, spectrum_image, remove_periodic_pat
 from src.noise import add_salt_pepper, add_gaussian_noise
 
 
+SAMPLES_DIR = "samples"   # folder with the test photos
+MAX_SIDE = 2000           # bigger photos are scaled down, so the app stays fast
+
 # Explanations shown to the user for each problem code
 PROBLEM_MESSAGES = {
+    "salt_pepper": "Salt-and-pepper noise detected (isolated black and white dots).",
+    "periodic_pattern": "A periodic pattern (moire) was found, for example a photo of a screen.",
+    "uneven_lighting": "Uneven lighting / shadow detected (the paper brightness changes across the page).",
     "too_dark": "The image is too dark (mean intensity is low).",
     "too_bright": "The image is too bright / washed out (mean intensity is high).",
     "low_contrast": "The image has low contrast (intensities are squeezed into a narrow range).",
-    "uneven_lighting": "Uneven lighting / shadow detected (the paper brightness changes across the page).",
     "blurry": "The image is blurry (weak edges). Sharpening will be applied.",
     "unreadable_blur": "The image is too blurry to be fixed. Please retake the photo.",
-    "periodic_pattern": "A periodic pattern (moire) was found, for example a photo of a screen.",
+}
+
+# For each problem, the measurement that shows whether the enhancement helped
+PROBLEM_METRICS = {
+    "salt_pepper": [("impulse_noise", "Impulse noise (%)")],
+    "uneven_lighting": [("unevenness", "Lighting unevenness")],
+    "too_dark": [("mean", "Mean intensity")],
+    "too_bright": [("mean", "Mean intensity"), ("range", "Intensity range")],
+    "low_contrast": [("range", "Intensity range")],
+    "blurry": [("sharpness", "Sharpness")],
+    "unreadable_blur": [("sharpness", "Sharpness")],
 }
 
 
@@ -42,9 +60,22 @@ def show_histogram(img, title):
     plt.close(fig)  # free the memory used by the figure
 
 
+# Scales very large photos down (keeping the aspect ratio), so every step stays fast
+def limit_size(img):
+    h, w = img.shape
+    if max(h, w) <= MAX_SIDE:
+        return img
+    scale = MAX_SIDE / max(h, w)
+    return cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+
+
 # Page title and short description of the project
 st.title("Bank Document Enhancer")
 st.write("Quality check and enhancement for mobile banking document photos")
+
+# Sidebar: where the photo comes from
+st.sidebar.header("Photo")
+source = st.sidebar.radio("Source", ["Sample photo", "Upload"])
 
 # Sidebar: the user chooses which enhancement to apply
 st.sidebar.header("Enhancement")
@@ -76,14 +107,31 @@ noise_type = st.sidebar.selectbox("Add noise", ["None", "Salt & pepper", "Gaussi
 st.sidebar.header("Frequency domain")
 show_spectrum = st.sidebar.checkbox("Show Fourier spectrum", value=True)
 
-# File uploader, only image files are accepted
-uploaded = st.file_uploader("Upload a document photo", type=["jpg", "jpeg", "png"])
+# Load the photo, either from the samples folder or from the uploader
+img = None
+if source == "Sample photo":
+    sample_files = sorted(
+        name for name in os.listdir(SAMPLES_DIR)
+        if name.lower().endswith((".jpg", ".jpeg", ".png"))
+    )
+    if sample_files:
+        sample_name = st.selectbox("Choose a sample photo", sample_files)
+        img = cv2.imread(os.path.join(SAMPLES_DIR, sample_name), cv2.IMREAD_GRAYSCALE)
+    else:
+        st.info("The samples folder is empty. Please upload a photo instead.")
+else:
+    uploaded = st.file_uploader("Upload a document photo", type=["jpg", "jpeg", "png"])
+    if uploaded is not None:
+        # The uploaded file comes as raw bytes, so we convert it to a numpy array first
+        data = np.frombuffer(uploaded.read(), np.uint8)
+        # Decode the bytes into a grayscale image: a 2D matrix f(x, y) with values 0-255
+        img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            # The file has an image extension but its content could not be read
+            st.error("This file could not be read as an image. Please try another photo.")
 
-if uploaded is not None:
-    # The uploaded file comes as raw bytes, so we convert it to a numpy array first
-    data = np.frombuffer(uploaded.read(), np.uint8)
-    # Decode the bytes into a grayscale image: a 2D matrix f(x, y) with values 0-255
-    img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
+if img is not None:
+    img = limit_size(img)
 
     # Add test noise if selected
     if noise_type == "Salt & pepper":
@@ -94,7 +142,8 @@ if uploaded is not None:
     # Measure the image and find its problems
     stats = image_statistics(img)
     problems = (
-        diagnose_pattern(stats)
+        diagnose_noise(stats)
+        + diagnose_pattern(stats)
         + diagnose_lighting(stats)
         + diagnose_brightness_contrast(stats)
         + diagnose_sharpness(stats)
@@ -106,7 +155,7 @@ if uploaded is not None:
         f"Mean: {stats['mean']:.1f}  |  Std: {stats['std']:.1f}  |  "
         f"Intensity range: {stats['p1']:.0f} - {stats['p99']:.0f} (width {stats['range']:.0f})  |  "
         f"Lighting unevenness: {stats['unevenness']:.0f}  |  Sharpness: {stats['sharpness']:.0f}  |  "
-        f"Spectrum peaks: {stats['periodic_peaks']}"
+        f"Spectrum peaks: {stats['periodic_peaks']}  |  Impulse noise: {stats['impulse_noise']:.2f}%"
     )
     if problems:
         for code in problems:
@@ -159,6 +208,15 @@ if uploaded is not None:
         result = img
         label = "None"
 
+    # Final decision (automatic mode): can the bank accept this photo?
+    verdict = final_verdict(problems)
+    if method == "Automatic":
+        st.subheader("Decision")
+        if verdict == "accepted":
+            st.success("ACCEPTED: the photo can be used after the enhancement steps below.")
+        else:
+            st.error("RETAKE: the photo cannot be fixed. The result below is shown only for comparison.")
+
     # Original on the left, result on the right
     col1, col2 = st.columns(2)
 
@@ -174,6 +232,24 @@ if uploaded is not None:
         st.image(result)
         show_histogram(result, "Result histogram")
         st.write(f"Mean: {result.mean():.1f}  |  Std: {result.std():.1f}")
+
+    # Before / after measurements for the problems that were found (automatic mode)
+    if method == "Automatic" and problems:
+        result_stats = image_statistics(result)
+        rows = []
+        shown = set()
+        for code in problems:
+            for key, name in PROBLEM_METRICS.get(code, []):
+                if key not in shown:
+                    shown.add(key)
+                    rows.append({
+                        "Measurement": name,
+                        "Before": round(stats[key], 1),
+                        "After": round(result_stats[key], 1),
+                    })
+        if rows:
+            st.subheader("Before / after measurements")
+            st.table(rows)
 
     # For shading correction, also show the estimated illumination i(x, y)
     if method == "Shading correction" or (method == "Automatic" and "uneven_lighting" in problems):

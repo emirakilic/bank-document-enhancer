@@ -43,6 +43,11 @@ def auto_enhance(img, problems):
     result = img
     steps = []
     
+    if "salt_pepper" in problems:
+        # Remove isolated black/white dots first, so they do not disturb the next steps
+        result = median_filter(result, 3)
+        steps.append("Median filter (3x3)")
+    
     if "periodic_pattern" in problems:
         # Remove the screen pattern first, it comes from the raw photo itself
         result, _ = remove_periodic_pattern(result)

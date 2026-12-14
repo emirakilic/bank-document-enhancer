@@ -60,6 +60,7 @@ def image_statistics(img):
         "unevenness": float(i95 - i5),
         "sharpness": sharpness_score(img),
         "periodic_peaks": count_periodic_peaks(img),
+        "impulse_noise": impulse_noise_percent(img),
     }
 
 
@@ -119,3 +120,31 @@ def diagnose_pattern(stats):
     if stats["periodic_peaks"] > PERIODIC_PEAK_LIMIT:
         return ["periodic_pattern"]
     return []
+
+IMPULSE_NOISE_LIMIT = 0.5   # more than this percent of isolated black/white dots -> salt-and-pepper noise
+
+
+# Measures salt-and-pepper (impulse) noise as a percentage of the pixels.
+# A pixel counts as noise if it is almost black or almost white (an extreme value)
+# AND very different from the median of its 3x3 neighborhood (an isolated dot).
+def impulse_noise_percent(img):
+    median = cv2.medianBlur(img, 3)
+    difference = cv2.absdiff(img, median)
+    isolated = difference > 50
+    extreme = (img <= 10) | (img >= 245)
+    return float((isolated & extreme).mean() * 100)
+
+
+# Decides whether the photo has salt-and-pepper noise.
+def diagnose_noise(stats):
+    if stats["impulse_noise"] > IMPULSE_NOISE_LIMIT:
+        return ["salt_pepper"]
+    return []
+
+
+# Final decision for the bank: can the photo be accepted after the enhancement?
+# Every problem can be fixed except a photo that is too blurry, that one must be retaken.
+def final_verdict(problems):
+    if "unreadable_blur" in problems:
+        return "retake"
+    return "accepted"
