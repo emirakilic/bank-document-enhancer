@@ -2,6 +2,7 @@ import streamlit as st
 import cv2
 import numpy as np
 import matplotlib.pyplot as plt
+from src.frequency import fourier_transform, spectrum_image
 
 from src.analysis import (
     normalized_histogram, image_statistics, estimate_illumination,
@@ -69,6 +70,9 @@ if method == "Unsharp masking":
 # Test noise: our sample photos have almost no noise, so we can add some to test the filters
 st.sidebar.header("Test noise")
 noise_type = st.sidebar.selectbox("Add noise", ["None", "Salt & pepper", "Gaussian"])
+# Option to show the Fourier spectrum of the original and the result
+st.sidebar.header("Frequency domain")
+show_spectrum = st.sidebar.checkbox("Show Fourier spectrum", value=True)
 
 # File uploader, only image files are accepted
 uploaded = st.file_uploader("Upload a document photo", type=["jpg", "jpeg", "png"])
@@ -167,3 +171,12 @@ if uploaded is not None:
     if method == "Shading correction" or (method == "Automatic" and "uneven_lighting" in problems):
         st.subheader("Estimated illumination i(x, y)")
         st.image(estimate_illumination(img), width=400)
+
+        # Fourier spectrum of the original and the result (Lecture 5-6)
+    if show_spectrum:
+        st.subheader("Fourier spectrum |F(u, v)| (log scale)")
+        spec_col1, spec_col2 = st.columns(2)
+        with spec_col1:
+            st.image(spectrum_image(fourier_transform(img)), caption="Original")
+        with spec_col2:
+            st.image(spectrum_image(fourier_transform(result)), caption="Result")
