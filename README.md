@@ -4,7 +4,7 @@ Quality check and enhancement for mobile banking document photos, built with cla
 
 **Course:** CENG376 Image Processing, Istanbul Okan University (Fall 2026)
 
-G
+
 **Author:** Emira Kılıç
 
 ## What it does
