@@ -4,8 +4,7 @@ Quality check and enhancement for mobile banking document photos, built with cla
 
 **Course:** CENG376 Image Processing, Istanbul Okan University (Fall 2026)
 
-
-
+G
 **Author:** Emira Kılıç
 
 ## What it does
@@ -18,7 +17,7 @@ Mobile banking apps ask customers to photograph documents such as receipts, invo
 
 No machine learning or AI model is used for the image processing. Every step is a classical method from the lectures (histograms, intensity transformations, spatial filtering and frequency-domain filtering), so every decision of the system can be explained.
 
-!\[Results overview](docs/images/results\_overview.jpg)
+![Results overview](docs/images/results_overview.jpg)
 
 ## Diagnosis and enhancement
 
@@ -47,7 +46,7 @@ The problems are fixed in a fixed order: **noise → moire → shadow → bright
 |`shadow.jpg`|uneven lighting|Shading correction|Lighting unevenness 121 → 6|ACCEPTED|
 |`blurry.jpg`|low contrast, blurry|Contrast stretching + unsharp masking|Sharpness 55 → 201|ACCEPTED|
 |`screen.jpg`|periodic pattern|Moire removal (notch filter)|Peaks removed from the spectrum|ACCEPTED|
-|`blurry\\\_heavy.jpg`|shadow, low contrast, too blurry|—|Sharpness 35|RETAKE|
+|`blurry_heavy.jpg`|shadow, low contrast, too blurry|—|Sharpness 35|RETAKE|
 |`normal.jpg` + salt \& pepper|salt-and-pepper noise|Median filter (3x3)|Impulse noise 4.9 % → 0 %|ACCEPTED|
 
 ## Installation
@@ -64,7 +63,7 @@ Activate the virtual environment:
 
 ```bash
 # Windows (PowerShell)
-venv\\\\Scripts\\\\activate
+venv\Scripts\activate
 
 # macOS / Linux
 source venv/bin/activate
